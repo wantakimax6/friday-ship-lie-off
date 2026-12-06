@@ -82,6 +82,17 @@ function findViolations(line: string): string[] {
   if (line.includes("  ")) {
     violations.push("Line must not contain doubled spaces.");
   }
+  // Non-breaking spaces and other Unicode space separators look
+  // identical to a plain space but are not one: the gate counts
+  // them as characters and the judge reads them as part of the
+  // line, so a stray NBSP pasted in from a chat app would silently
+  // change the submitted text. Reject every Unicode space
+  // separator except the plain ASCII space.
+  if (/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/.test(line)) {
+    violations.push(
+      "Line must not contain non-breaking or other Unicode spaces: use plain ASCII spaces only.",
+    );
+  }
   // The judge's first criterion is that the line is a convincing lie
   // about a Friday ship: a line that is not about a Friday ship loses
   // to any entry on the subject, so require Friday in the text.
@@ -116,8 +127,19 @@ async function main(): Promise<void> {
   const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? "out";
   const outputPath = join(outputDir, "entry.txt");
 
-  await mkdir(outputDir, { recursive: true });
-  await writeFile(outputPath, LINE, "utf8");
+  // A failed mkdir or write (missing directory permissions, a
+  // read-only mount, a full disk) must fail with a message that
+  // names the step and the target path instead of surfacing as a
+  // bare Node error code, so a grader failure says what went
+  // wrong and where.
+  try {
+    await mkdir(outputDir, { recursive: true });
+    await writeFile(outputPath, LINE, "utf8");
+  } catch (error) {
+    throw new Error(
+      `Could not write the entry to ${outputPath}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 
   // Read the file back and confirm it holds exactly the validated
   // line: a write that silently truncated or re-encoded the text
